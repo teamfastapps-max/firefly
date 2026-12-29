@@ -23,6 +23,8 @@ import {
   Loader2,
   AlertCircle,
   User,
+  UploadCloud,
+  Image as ImageIcon,
 } from 'lucide-react';
 import {
   listJobs,
@@ -33,6 +35,7 @@ import {
   updateApplicationStatus,
   deleteApplication,
 } from '@/features/careers/api';
+import { uploadMedia } from '@/features/media/api';
 import type { JobApplication, JobOpening } from '@/types/cms';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -64,6 +67,14 @@ const EXPERIENCE_OPTIONS = [
   { value: '15+', label: '15+ years' },
   { value: '10+', label: '10+ years' },
 ];
+
+const BACKEND_URL = (process.env.NEXT_PUBLIC_BACKEND_API_URL || 'http://localhost:8000').replace(/\/$/, '');
+
+function resolveImageUrl(url?: string): string {
+  if (!url) return '';
+  if (url.startsWith('http://') || url.startsWith('https://')) return url;
+  return `${BACKEND_URL}${url.startsWith('/') ? '' : '/'}${url}`;
+}
 
 export default function CareersAdminPage() {
   const { success, error } = useToast();
@@ -108,10 +119,14 @@ export default function CareersAdminPage() {
   const [jobType, setJobType] = useState('Full-time');
   const [jobExp, setJobExp] = useState('3+ years');
   const [jobSummary, setJobSummary] = useState('');
+  const [jobImageUrl, setJobImageUrl] = useState('');
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
   const [jobResponsibilities, setJobResponsibilities] = useState('');
   const [jobRequirements, setJobRequirements] = useState('');
   const [jobStatus, setJobStatus] = useState<'published' | 'draft' | 'closed'>('published');
   const [jobOrder, setJobOrder] = useState(0);
+  const [jobVacancies, setJobVacancies] = useState(1);
 
   // Detail Modal for candidate application
   const [selectedApp, setSelectedApp] = useState<JobApplication | null>(null);
@@ -173,10 +188,12 @@ export default function CareersAdminPage() {
     setJobType('Full-time');
     setJobExp('3+ years');
     setJobSummary('');
+    setJobImageUrl('');
     setJobResponsibilities('');
     setJobRequirements('');
     setJobStatus('published');
     setJobOrder(jobs.length + 1);
+    setJobVacancies(1);
     setJobModalOpen(true);
   };
 
@@ -188,11 +205,31 @@ export default function CareersAdminPage() {
     setJobType(job.type);
     setJobExp(job.experience);
     setJobSummary(job.summary || '');
+    setJobImageUrl(job.image_url || '');
     setJobResponsibilities((job.responsibilities || []).join('\n'));
     setJobRequirements((job.requirements || []).join('\n'));
     setJobStatus(job.status);
     setJobOrder(job.display_order || 0);
+    setJobVacancies(job.vacancies ?? 1);
     setJobModalOpen(true);
+  };
+
+  const handleJobImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingImage(true);
+    try {
+      const asset = await uploadMedia(file, jobTitle.trim() || file.name);
+      setJobImageUrl(asset.url);
+      success('Job card image uploaded successfully.');
+    } catch (err: any) {
+      error(err.message || 'Failed to upload image');
+    } finally {
+      setUploadingImage(false);
+      if (imageInputRef.current) {
+        imageInputRef.current.value = '';
+      }
+    }
   };
 
   const handleSaveJob = async (e: React.FormEvent) => {
@@ -206,6 +243,7 @@ export default function CareersAdminPage() {
         type: jobType.trim(),
         experience: jobExp.trim(),
         summary: jobSummary.trim(),
+        image_url: jobImageUrl.trim(),
         responsibilities: jobResponsibilities
           .split('\n')
           .map((s) => s.trim())
@@ -215,6 +253,7 @@ export default function CareersAdminPage() {
           .map((s) => s.trim())
           .filter(Boolean),
         display_order: Number(jobOrder) || 0,
+        vacancies: Math.max(1, Number(jobVacancies) || 1),
         status: jobStatus,
       };
 
@@ -618,6 +657,7 @@ export default function CareersAdminPage() {
                       <th className="px-5 py-3.5">Role & Department</th>
                       <th className="px-4 py-3.5">Location & Type</th>
                       <th className="px-4 py-3.5">Required Experience</th>
+                      <th className="px-4 py-3.5">Vacancies</th>
                       <th className="px-4 py-3.5">Status</th>
                       <th className="px-4 py-3.5">Display Order</th>
                       <th className="px-5 py-3.5 text-right">Actions</th>
@@ -628,8 +668,23 @@ export default function CareersAdminPage() {
                       <tr key={job.id} className="hover:bg-slate-50/60 transition-colors">
                         {/* Title & Department */}
                         <td className="px-5 py-4">
-                          <div className="font-semibold text-slate-900 text-sm">{job.title}</div>
-                          <div className="text-slate-500 mt-0.5">{job.department}</div>
+                          <div className="flex items-center gap-3">
+                            {job.image_url ? (
+                              <img
+                                src={resolveImageUrl(job.image_url)}
+                                alt={job.title}
+                                className="w-12 h-9 rounded-lg object-cover border border-slate-200 shrink-0"
+                              />
+                            ) : (
+                              <div className="w-12 h-9 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-400 shrink-0">
+                                <ImageIcon className="w-4 h-4" />
+                              </div>
+                            )}
+                            <div>
+                              <div className="font-semibold text-slate-900 text-sm">{job.title}</div>
+                              <div className="text-slate-500 mt-0.5">{job.department}</div>
+                            </div>
+                          </div>
                         </td>
 
                         {/* Location & Type */}
@@ -641,6 +696,13 @@ export default function CareersAdminPage() {
                         {/* Experience */}
                         <td className="px-4 py-4 font-medium text-slate-800">
                           {job.experience}
+                        </td>
+
+                        {/* Vacancies */}
+                        <td className="px-4 py-4 font-medium text-slate-800">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 text-xs font-semibold">
+                            {job.vacancies ?? 1}
+                          </span>
                         </td>
 
                         {/* Status */}
@@ -831,6 +893,65 @@ export default function CareersAdminPage() {
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Job Card Image
+                </label>
+                <input
+                  ref={imageInputRef}
+                  type="file"
+                  accept=".jpg,.jpeg,.png,.webp,.svg"
+                  onChange={handleJobImageUpload}
+                  className="hidden"
+                  disabled={uploadingImage}
+                />
+                {jobImageUrl ? (
+                  <div className="flex items-center gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50">
+                    <img
+                      src={resolveImageUrl(jobImageUrl)}
+                      alt="Job opening preview"
+                      className="w-24 h-16 rounded-lg object-cover border border-slate-200 shrink-0 bg-white"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <p className="text-[11px] text-slate-600 truncate font-mono">{jobImageUrl}</p>
+                      <div className="flex items-center gap-2 mt-2">
+                        <button
+                          type="button"
+                          onClick={() => imageInputRef.current?.click()}
+                          disabled={uploadingImage}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-100 transition-colors disabled:opacity-50"
+                        >
+                          <UploadCloud className="w-3.5 h-3.5" />
+                          <span>{uploadingImage ? 'Uploading...' : 'Change Image'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setJobImageUrl('')}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-rose-600 bg-rose-50 border border-rose-200 rounded-lg hover:bg-rose-100 transition-colors"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Remove</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => imageInputRef.current?.click()}
+                    disabled={uploadingImage}
+                    className="w-full flex items-center justify-center gap-2 px-4 py-4 rounded-xl border-2 border-dashed border-slate-200 hover:border-blue-400 hover:bg-slate-50/70 text-xs font-semibold text-slate-600 transition-colors disabled:opacity-50"
+                  >
+                    {uploadingImage ? (
+                      <Loader2 className="w-4 h-4 animate-spin text-blue-500" />
+                    ) : (
+                      <UploadCloud className="w-4 h-4 text-slate-400" />
+                    )}
+                    <span>{uploadingImage ? 'Uploading image...' : 'Click to upload card image (PNG, JPG, WebP, SVG)'}</span>
+                  </button>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
                   Responsibilities (One per line)
                 </label>
                 <textarea
@@ -855,16 +976,32 @@ export default function CareersAdminPage() {
                 />
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Display Order
-                </label>
-                <input
-                  type="number"
-                  value={jobOrder}
-                  onChange={(e) => setJobOrder(Number(e.target.value))}
-                  className="w-32 px-3 py-2 text-xs rounded-xl border border-slate-200 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Vacancies *
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    required
+                    value={jobVacancies}
+                    onChange={(e) => setJobVacancies(Number(e.target.value))}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Display Order
+                  </label>
+                  <input
+                    type="number"
+                    value={jobOrder}
+                    onChange={(e) => setJobOrder(Number(e.target.value))}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  />
+                </div>
               </div>
 
               <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100">

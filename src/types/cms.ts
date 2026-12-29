@@ -184,9 +184,11 @@ export interface JobOpening {
   type: string;
   experience: string;
   summary: string;
+  image_url?: string;
   responsibilities: string[];
   requirements: string[];
   display_order: number;
+  vacancies?: number;
   status: 'published' | 'draft' | 'closed';
   created_at: string;
   updated_at: string;
